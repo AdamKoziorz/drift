@@ -44,14 +44,14 @@ gentrification — about giving users data to draw their own conclusions.
 /docs            # methodology notes, data dictionaries
 
 ## Commands
-- Install deps: `make install` (runs `uv sync` + `npm install` in frontend/)
+- Install deps: `just install` (runs `uv sync` + `npm install` in frontend/)
 - Run pipeline: `uv run python -m pipeline.flows.main`
 - Run dbt: `uv run dbt run --profiles-dir dbt --project-dir dbt`
 - Run tests (Python): `uv run pytest`
 - Run tests (dbt): `uv run dbt test --profiles-dir dbt --project-dir dbt`
 - Start API: `uv run uvicorn api.main:app --reload`
 - Start frontend dev server: `cd frontend && npm run dev`
-- All common tasks: `make <target>` (see Makefile)
+- All common tasks: `just <target>` (see justfile)
 
 ## Hard Rules
 - Every dbt model must have a schema.yml with column descriptions
