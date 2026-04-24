@@ -1,0 +1,34 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import sys,json,subprocess; d=json.load(sys.stdin); f=d.get('tool_input',{}).get('file_path','') or d.get('tool_response',{}).get('filePath',''); [subprocess.call(['uvx','ruff','check','--fix',f]),subprocess.call(['uvx','ruff','format',f])] if f.endswith('.py') else None\" 2>/dev/null || true",
+            "statusMessage": "Linting and formatting Python..."
+          },
+          {
+            "type": "command",
+            "command": "python -c \"import sys,json,subprocess; d=json.load(sys.stdin); f=d.get('tool_input',{}).get('file_path','') or d.get('tool_response',{}).get('filePath',''); f.endswith('.sql') and subprocess.call(['uvx','sqlfluff','fix','--dialect','duckdb',f])\" 2>/dev/null || true",
+            "statusMessage": "Formatting SQL..."
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(uv *)",
+      "Bash(uvx *)",
+      "Bash(python *)",
+      "Bash(pytest *)",
+      "Bash(ruff *)",
+      "Bash(dbt *)",
+      "Bash(prefect *)",
+      "Bash(duckdb *)",
+      "Bash(git *)"
+    ]
+  }
+}
