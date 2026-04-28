@@ -1,23 +1,5 @@
-from prefect import flow, task
-
-
-@task
-def extract_census() -> None:
-    pass
-
-
-@task
-def extract_toronto_open_data() -> None:
-    pass
-
-
-@task
-def extract_cmhc() -> None:
-    pass
-
-
-@flow(name="drift-ingest")
-def ingest_flow() -> None:
-    extract_census()
-    extract_toronto_open_data()
-    extract_cmhc()
+# Superseded. Ingest logic is split into per-source flow modules:
+#   census.py          — Statistics Canada Census (manual, per cycle)
+#   harmonize.py       — Tract crosswalk build (manual, per cycle)
+#   permits.py         — Toronto Building Permits (monthly)
+#   affordable_housing.py — Affordable Housing Pipeline (quarterly)

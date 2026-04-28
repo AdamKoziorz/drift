@@ -1,3 +1,56 @@
 version: 2
 
-models: []
+models:
+  - name: stg_census_profile
+    description: >
+      Raw Census Profile data cleaned and typed for one census year.
+      Contains additive components only (counts, totals, numerators,
+      denominators). Derived indicators (rates, medians) are calculated
+      downstream in intermediate models after harmonization.
+    columns: []
+
+  - name: stg_tract_boundaries
+    description: >
+      Tract boundary geometries for one census year, reprojected to
+      EPSG:32617. One row per census tract.
+    columns: []
+
+  - name: stg_da_boundaries
+    description: >
+      Dissemination area boundary geometries and population counts for one
+      census year, reprojected to EPSG:32617. Used as population surface
+      for crosswalk weight calculation.
+    columns: []
+
+  - name: stg_tract_crosswalk
+    description: >
+      Population-weighted crosswalk mapping source-year tract IDs to
+      reference-year tract IDs. All cross-year joins must go through
+      this table — never join raw tract IDs across census years directly.
+    columns: []
+
+  - name: stg_permits_active
+    description: >
+      Active building permits from Toronto Open Data, normalized.
+      DWELLING_UNITS_CREATED and DWELLING_UNITS_LOST cast to integer.
+      EST_CONST_COST excluded.
+    columns: []
+
+  - name: stg_permits_cleared
+    description: >
+      Cleared building permits from Toronto Open Data (since 2017),
+      normalized. Same field treatment as stg_permits_active.
+    columns: []
+
+  - name: stg_address_points
+    description: >
+      Toronto municipal address points (One Address Repository).
+      Used to geocode permit records when direct geometry is unavailable.
+    columns: []
+
+  - name: stg_affordable_housing_pipeline
+    description: >
+      Affordable Housing Pipeline snapshot from Toronto Open Data.
+      Each row is a project with point geometry and approved unit counts.
+      Historical change is tracked via dated snapshots, not a time series.
+    columns: []

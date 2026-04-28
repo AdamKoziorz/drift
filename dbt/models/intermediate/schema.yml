@@ -1,0 +1,37 @@
+version: 2
+
+models:
+  - name: int_census_harmonized_components
+    description: >
+      Additive Census components (counts, totals, numerators, denominators)
+      redistributed into the reference-year tract geometry via crosswalk
+      weights. Rates, averages, and medians are NOT present here — they are
+      derived in int_census_indicators after harmonization.
+    columns: []
+
+  - name: int_census_indicators
+    description: >
+      Tract-level Census indicators derived from harmonized components.
+      Rates, shelter-cost burden percentages, and other non-additive
+      measures are calculated here, after harmonization.
+    columns: []
+
+  - name: int_permits_geocoded
+    description: >
+      Permit records with point geometry assigned via GEO_ID join to
+      address points, or structured address matching as fallback.
+    columns: []
+
+  - name: int_permits_tract_month
+    description: >
+      Permit records aggregated to (tract_id, year_month). Includes
+      permit counts, dwelling units created, units lost, net units,
+      demolition counts, and renovation counts.
+    columns: []
+
+  - name: int_affordable_housing_tract_quarter
+    description: >
+      Affordable housing pipeline projects aggregated to
+      (tract_id, snapshot_quarter). Includes approved affordable homes,
+      rent-controlled market units, and RGI homes.
+    columns: []
