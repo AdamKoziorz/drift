@@ -30,7 +30,7 @@
 
 ## Pipeline Rules
 * Rates cannot be interpolated across tract boundaries — only additive counts can be harmonized
-* Always store numerator and denominator separately; compute rates only in intermediate/mart models
-* dbt seeds must live in `dbt/seeds/`, not `data/seeds/`
+* Always store numerator and denominator separately; compute rates only after harmonization
+* `characteristic_id_catalog.csv` lives in `data/reference/` (Phase 0); will move to `dbt/seeds/` when dbt is introduced in Phase 2
 * Adding a characteristic to the pipeline = one new row in `characteristic_id_catalog.csv`, no SQL changes
-* `characteristic_id_catalog.csv` must use proper CSV quoting — income bracket names like `$5,000 to $9,999` contain commas that break naive parsers; always use `csv.writer` with `QUOTE_MINIMAL` when editing the seed programmatically
+* `characteristic_id_catalog.csv` must use proper CSV quoting — income bracket names like `$5,000 to $9,999` contain commas that break naive parsers; always use `csv.writer` with `QUOTE_MINIMAL` when editing programmatically

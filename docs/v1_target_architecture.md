@@ -1,5 +1,11 @@
 # Drift V1 Target Architecture
 
+> **Note:** This document describes the Phase 2–3 target architecture — the point
+> at which dbt, Prefect, FastAPI, and the full frontend are all in place. The
+> current work (Phase 0) is intentionally simpler: plain Python scripts, DuckDB,
+> and a static HTML map. Use `docs/next_steps.md` for what to build right now.
+> Return to this document when Phase 0 is complete and harmonization is working.
+
 ## Purpose
 
 This document turns Drift from a research scaffold into a buildable v1 system.

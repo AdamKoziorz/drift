@@ -1,294 +1,188 @@
-# Next Steps — Phase 1 Completion
+# Next Steps — Phase 0
 
-## What Needs to Be Built
+## What Phase 0 Accomplishes
 
-Phase 1 milestone: one Census year can be loaded, staged, tested, and queried.
-The data is already on disk. The remaining work is all pipeline and transformation code.
-
-### 1. Fix the seed location
-
-dbt expects seeds in `dbt/seeds/`, not `data/seeds/`. Move the file and update `.gitignore`
-so `data/seeds/` is no longer tracked.
-
-```
-mv data/seeds/characteristic_id_catalog.csv dbt/seeds/
-```
-
-### 2. Implement `validate_raw_files` in `pipeline/flows/census.py`
-
-A simple guard that asserts the expected files exist and the CSV header matches the known
-schema before any loading begins. Should raise a clear error if anything is missing.
-
-Files to validate:
-- `data/raw/98-401-X2021006_Ontario_eng_CSV/98-401-X2021006_English_CSV_data_Ontario.csv`
-- `data/raw/lct_000a21a_e/lct_000a21a_e.shp`
-- `data/raw/lda_000a21a_e/lda_000a21a_e.shp`
-
-### 3. Implement `load_raw_to_duckdb` in `pipeline/flows/census.py`
-
-This is the main task. It has three sub-steps:
-
-**3a. Load the census CSV → `raw_census_profile`**
-
-Read `98-401-X2021006_English_CSV_data_Ontario.csv` using DuckDB's native CSV reader
-(much faster than pandas for an 8 GB file). Filter to `GEO_LEVEL = 'Dissemination area'`
-at read time to avoid loading the country/province/CSD/CD rows.
-
-```python
-con.execute("""
-    CREATE OR REPLACE TABLE raw_census_profile AS
-    SELECT *
-    FROM read_csv_auto('data/raw/.../98-401-X2021006_English_CSV_data_Ontario.csv')
-    WHERE GEO_LEVEL = 'Dissemination area'
-""")
-```
-
-**3b. Load CT boundaries → `raw_tract_boundaries`**
-
-Read the CT shapefile with GeoPandas, reproject to EPSG:32617, filter to Toronto CMA
-(CTUID prefix `535`), then write to DuckDB using the spatial extension.
-
-**3c. Build the DA→CT mapping → `raw_da_ct_map`**
-
-Read the DA shapefile with GeoPandas, reproject to EPSG:32617, filter to Ontario
-(PRUID = '35'). Spatial join (predicate `within`) against the Toronto CT polygons.
-Result is a two-column table: `dauid`, `ctuid`. Store in DuckDB.
-
-This table is the bridge that makes the census CSV queryable at the CT level.
-
-### 4. Write `dbt/seeds/` config in `dbt_project.yml`
-
-Set column types for `characteristic_id_catalog`:
-
-```yaml
-seeds:
-  drift:
-    characteristic_id_catalog:
-      +column_types:
-        characteristic_id: integer
-        is_long_form: boolean
-```
-
-### 5. Write `dbt/models/staging/stg_census_profile.sql`
-
-Filters and cleans the raw DA-level census data:
-- Join `raw_census_profile` to `raw_da_ct_map` (DA is within a Toronto CMA CT)
-- Join to `characteristic_id_catalog` seed
-- Filter to `role != 'skip'`
-- Cast `C1_COUNT_TOTAL` to integer, alias as `count_total`
-- Keep `ctuid`, `dauid`, `census_year`, `characteristic_id`, `category`, `role`,
-  `is_long_form`, `count_total`
-
-### 6. Write `dbt/models/staging/stg_tract_boundaries.sql`
-
-Selects from `raw_tract_boundaries`:
-- Keep `ctuid`, `ctname`, `census_year`, `geometry`
-- One row per CT
-
-### 7. Write `dbt/models/intermediate/int_census_ct_counts.sql`
-
-Aggregates the DA-level staging rows up to CT level:
-
-```sql
-SELECT
-    ctuid,
-    census_year,
-    characteristic_id,
-    SUM(count_total) AS count_total
-FROM {{ ref('stg_census_profile') }}
-GROUP BY ctuid, census_year, characteristic_id
-```
-
-This is where DA rows collapse into one row per CT per characteristic.
-
-### 8. Fill in `schema.yml` column descriptions and tests
-
-Every model needs:
-- A description for each column
-- `not_null` tests on `ctuid`, `census_year`, `characteristic_id`
-- `unique` test on the grain (e.g., `[ctuid, census_year, characteristic_id]` for the
-  intermediate model)
-- An `accepted_values` test for `role` and `census_year`
-
-### 9. Run and verify
-
-```bash
-just install          # uv sync + npm install
-uv run python -m pipeline.flows.census   # loads DuckDB
-uv run dbt seed       # loads characteristic_id_catalog
-uv run dbt run        # builds staging and intermediate models
-uv run dbt test       # runs schema tests
-```
-
-Spot-checks after running:
-- `SELECT COUNT(DISTINCT ctuid) FROM int_census_ct_counts` should be ~531 (city of
-  Toronto CTs; more if you include full CMA)
-- `SELECT count_total FROM int_census_ct_counts WHERE characteristic_id = 8` should
-  show population totals that sum to roughly Toronto's 2021 population (~2.8M for city,
-  ~6.2M for CMA)
-- Verify a known tract: CT 5350001.00 (downtown) should have high renter rates
+Load 2021 census data into DuckDB, calculate 3–5 indicators at the tract level,
+export them as GeoJSON, and render a working choropleth on a static HTML page.
+No orchestration, no dbt, no API — just raw data → SQL → map.
 
 ---
 
-## What to Learn Before Advancing
+## Step 1: Run the census ingest
 
-These are the topics you need to be able to speak to fluently in an interview. Each one
-connects directly to a design decision in this project.
+The raw files are already on disk. This will populate `data/drift.duckdb` with
+three tables: `raw_census_profile`, `raw_tract_boundaries`, `raw_da_ct_map`.
 
-### 1. The Statistics Canada Census — structure and limitations
+```bash
+just census
+```
 
-**What to know:**
-- The Census Profile is released at multiple geographic levels; you need to know which
-  product to download for which geography
-- 2011 used the National Household Survey (voluntary replacement for the long-form) —
-  response rates were lower and uneven across neighbourhoods; estimates are less reliable
-  and must be flagged wherever they appear
-- Long-form (25% sample) variables carry larger margins of error in small tracts than
-  short-form (100%) variables
-- Medians and averages in the profile are pre-computed by StatCan and cannot be
-  area-weighted across tract boundaries — you must use the underlying count distributions
+Spot-check after it runs:
 
-**Why it matters here:** Every design decision about what goes in `characteristic_id_catalog`
-traces back to these constraints. You should be able to explain why dwelling value is
-excluded, why medians are skipped, and why 2011 gets a UI flag.
+```python
+import duckdb
+con = duckdb.connect("data/drift.duckdb")
+con.execute("SELECT COUNT(*) FROM raw_census_profile").fetchone()   # ~4M rows
+con.execute("SELECT COUNT(*) FROM raw_tract_boundaries").fetchone() # ~531 Toronto CTs
+con.execute("SELECT COUNT(*) FROM raw_da_ct_map").fetchone()        # ~3500 DAs
+```
 
-### 2. Census geography hierarchy and why boundaries change
+---
 
-**What to know:**
-- Geographic hierarchy: Country → Province → Census Division → Census Subdivision →
-  Census Tract → Dissemination Area → Dissemination Block
-- Census tracts are defined within Census Metropolitan Areas (CMAs) and Census
-  Agglomerations (CAs) only — rural areas have no CTs
-- Tract boundaries are redrawn between census cycles when population thresholds are
-  crossed (target: 2,500–8,000 people); a single 2016 tract may be split into two 2021
-  tracts or merged with a neighbour
-- This means you cannot compare `CTUID = '5350001.00'` in 2016 to the same ID in 2021
-  without verifying they refer to the same geography
+## Step 2: Aggregate DA counts to CT level
 
-**Why it matters here:** This is the reason Phase 3 (harmonization) is the hardest part
-of the project and why the crosswalk table is the most important intermediate artifact.
-Being able to explain "why you can't just join on tract ID" is a core competency question.
+The census CSV is at the Dissemination Area level. Use the DA→CT map to roll up
+additive counts to Census Tracts. Do this directly in DuckDB SQL.
 
-### 3. Area-weighted vs. population-weighted interpolation
+```sql
+CREATE OR REPLACE TABLE ct_counts AS
+SELECT
+    m.ctuid,
+    p.census_year,
+    p.characteristic_id,
+    SUM(p.count_total) AS count_total
+FROM raw_census_profile p
+JOIN raw_da_ct_map m ON p.dauid = m.dauid
+GROUP BY m.ctuid, p.census_year, p.characteristic_id;
+```
 
-**What to know:**
-- When a 2016 tract splits into two 2021 tracts, you need to allocate the 2016 population
-  counts across the two 2021 pieces
-- Area-weighted: allocate proportionally to the share of the 2016 polygon's area that
-  falls in each 2021 polygon. Simple but wrong — population is not evenly distributed
-- Population-weighted: use dissemination area population as a finer-grain surface.
-  Find which DAs fall in the overlap zone, sum their populations, allocate proportionally.
-  More correct because it reflects where people actually live
-- Drift uses population-weighted interpolation via DA population surfaces
+Cross-check: `SELECT SUM(count_total) FROM ct_counts WHERE characteristic_id = 8`
+should be roughly Toronto CMA's 2021 population (~6.2M).
 
-**Why it matters here:** This is the methodological justification for why we load DA-level
-data at all — DAs are the weighting surface, not just the finest available census grain.
-If an interviewer asks "why DAs and not just CTs?", this is the answer.
+---
 
-### 4. Additive vs. non-additive statistics
+## Step 3: Calculate indicators
 
-**What to know:**
-- Additive: counts, totals, numerators — can be summed across geographies safely
-- Non-additive: percentages, rates, averages, medians — summing or averaging across
-  geographies produces wrong answers
-- Example of the error: if tract A has 40% renters and tract B has 60% renters, the
-  merged area is not 50% renters — you must go back to the raw counts
-- Medians are especially tricky: to aggregate medians from DA to CT you need the
-  underlying distribution (histogram), not the median value itself
+Use `data/reference/characteristic_id_catalog.csv` to look up which
+`characteristic_id` values correspond to which variables. For Phase 0, start with
+these five (all are additive counts, no medians or rates):
 
-**Why it matters here:** The `role` column in `characteristic_id_catalog` is the
-enforcement mechanism. Characteristics marked `numerator` or `denominator` are additive.
-Rates are never stored — only computed after harmonization. This is stated in CLAUDE.md
-and every dbt model must respect it.
+| Indicator | IDs needed |
+|---|---|
+| Renter share | denominator: 1414, numerator: 1416 |
+| LIM-AT (low income) share | denominator: 335, numerator: 340 |
+| Shelter cost burden (30%+) | denominator: 1465, numerator: 1467 |
+| Share 25–44 years old | denominator: 8, numerator: sum(16–19) |
+| Bachelor's degree or higher | denominator: 2014, numerator: 2024 |
 
-### 5. Dissemination areas and their role in this pipeline
+Example for renter share — always store numerator and denominator, compute the
+rate after:
 
-**What to know:**
-- DAs are the finest geographic level for which full Census Profile data is released
-- Population target: 400–700 people per DA
-- DA boundaries respect CT boundaries — a DA is never split across two CTs
-- This makes the DA→CT spatial join deterministic: every DA has exactly one parent CT
+```sql
+CREATE OR REPLACE TABLE ct_indicators AS
+SELECT
+    ctuid,
+    census_year,
+    SUM(CASE WHEN characteristic_id = 1414 THEN count_total END) AS tenure_total,
+    SUM(CASE WHEN characteristic_id = 1416 THEN count_total END) AS renter_count,
+    ROUND(
+        SUM(CASE WHEN characteristic_id = 1416 THEN count_total END) * 1.0 /
+        NULLIF(SUM(CASE WHEN characteristic_id = 1414 THEN count_total END), 0),
+        4
+    ) AS renter_share
+FROM ct_counts
+WHERE characteristic_id IN (1414, 1416)
+GROUP BY ctuid, census_year;
+```
 
-**Why it matters here:** The entire Phase 1 ingestion strategy rests on this fact.
-If a DA could straddle two CTs, the spatial join would produce ambiguous results and
-you would need a different strategy (like downloading the national CT product directly).
+---
 
-### 6. Coordinate reference systems (CRS)
+## Step 4: Export as GeoJSON
 
-**What to know:**
-- WGS84 / EPSG:4326: latitude/longitude in degrees; used for GPS, web maps, GeoJSON.
-  Distances and areas computed in degrees are meaningless
-- UTM Zone 17N / EPSG:32617: a projected system where units are metres. Toronto falls
-  in this zone. Distances and areas are accurate
-- All internal spatial joins must be done in EPSG:32617; if you compute area or distance
-  in 4326 you will get wrong answers
-- API output converts back to 4326 because browsers and MapLibre expect it
+Join indicators to tract geometry and export. Keep WGS84 (EPSG:4326) for the browser.
 
-**Why it matters here:** The CLAUDE.md hard rule "CRS validation before every spatial join"
-exists because CRS mismatches produce silently wrong results — the join completes but
-matches the wrong geometries. This is a common real-world spatial data bug.
+```python
+import duckdb
+import geopandas as gpd
+from shapely import wkt
 
-### 7. dbt layers and why they exist
+con = duckdb.connect("data/drift.duckdb")
 
-**What to know:**
-- Staging (`stg_`): one model per source, one-to-one with raw tables. Only cleaning,
-  casting, and renaming — no business logic. Staging models are the contract between
-  raw data and the rest of the pipeline
-- Intermediate (`int_`): joins, aggregations, and transformations that don't belong in
-  staging but aren't final mart outputs. The DA→CT rollup lives here
-- Marts (`mart_`): final tables shaped for consumption by the API or analytics scripts.
-  Contain rates and derived indicators computed from harmonized counts
+df = con.execute("""
+    SELECT b.ctuid, b.ctname, b.geom_wkt, i.renter_share
+    FROM raw_tract_boundaries b
+    JOIN ct_indicators i ON b.ctuid = i.ctuid
+""").df()
 
-**Why it matters here:** The layered approach means any source change (e.g., StatCan
-reformats the CSV) is isolated to one staging model. The intermediate and mart models
-don't need to change. This is the "separation of concerns" argument for dbt.
+df["geometry"] = df["geom_wkt"].apply(wkt.loads)
+gdf = gpd.GeoDataFrame(df, geometry="geometry", crs="EPSG:32617")
+gdf = gdf.to_crs("EPSG:4326").drop(columns="geom_wkt")
+gdf.to_file("data/processed/indicators_2021.geojson", driver="GeoJSON")
+```
 
-### 8. Geographically Weighted Regression vs. OLS
+---
 
-**What to know:**
-- OLS (Ordinary Least Squares): one set of coefficients for the whole study area.
-  Assumes the relationship between X and Y is the same everywhere
-- GWR (Geographically Weighted Regression): fits a separate local regression at each
-  location, weighted by proximity to neighbours. Produces a coefficient surface — the
-  relationship between X and Y can vary across space
-- GWR outputs (local R², local coefficients, residuals) are exploratory, not causal.
-  You can see where a predictor is more or less associated with the outcome, but you
-  cannot claim it causes displacement
-- Required diagnostics: OLS baseline, VIFs (collinearity), Moran's I on residuals
-  (spatial autocorrelation), bandwidth sensitivity
+## Step 5: Build a static HTML map
 
-**Why it matters here:** The Zhong thesis methodology (which Drift replicates) uses GWR
-to show that the relationship between income change and other indicators varies across
-Toronto neighbourhoods. If an interviewer asks about the analytics layer, you need to
-explain why GWR is used instead of OLS and what the outputs mean.
+Create `frontend/index.html` with MapLibre GL loaded from CDN. Load the GeoJSON
+file locally (use a dev server or Python's `http.server`). Colour tracts by
+`renter_share` using a sequential colour scale.
 
-### 9. The project's stance on gentrification
+Minimum working example:
 
-**What to know:**
-- Drift does not label tracts as "gentrifying" — it exposes indicators and lets users
-  draw conclusions
-- This is a deliberate methodological and ethical choice: "gentrification" classifications
-  are contested, sensitive, and depend on value judgments about which indicators matter
-  and at what thresholds
-- The dashboard shows change in income distribution, tenure, shelter cost burden,
-  visible minority share, etc. — it does not aggregate these into a single score
+```html
+<!DOCTYPE html>
+<html>
+<head>
+  <link href="https://unpkg.com/maplibre-gl/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl/dist/maplibre-gl.js"></script>
+  <style> body, #map { margin: 0; height: 100vh; } </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://demotiles.maplibre.org/style.json',
+      center: [-79.38, 43.70],
+      zoom: 10
+    });
 
-**Why it matters here:** This will almost certainly come up in an interview. "Why don't
-you just classify tracts as gentrifying?" is the obvious question. The answer is about
-analytical humility, avoiding misuse of contested labels, and respecting that different
-stakeholders (tenants, planners, researchers, journalists) have legitimately different
-frames for interpreting the same data.
+    map.on('load', () => {
+      fetch('data/processed/indicators_2021.geojson')
+        .then(r => r.json())
+        .then(data => {
+          map.addSource('tracts', { type: 'geojson', data });
+          map.addLayer({
+            id: 'tracts-fill',
+            type: 'fill',
+            source: 'tracts',
+            paint: {
+              'fill-color': [
+                'interpolate', ['linear'],
+                ['get', 'renter_share'],
+                0, '#fff7ec', 0.3, '#fc8d59', 0.7, '#7f0000'
+              ],
+              'fill-opacity': 0.75
+            }
+          });
+        });
+    });
+  </script>
+</body>
+</html>
+```
 
-### 10. Shelter cost burden and core housing need — the distinction
+Serve it:
+```bash
+python -m http.server 8080
+# open http://localhost:8080/frontend/index.html
+```
 
-**What to know:**
-- Shelter cost burden: spending 30%+ of gross income on housing costs. Denominator is
-  all households with income > 0. Simple ratio
-- Core housing need (StatCan definition): a household is in core need if it fails at
-  least one of three adequacy standards (affordability, suitability, condition) AND
-  could not afford suitable housing in the local market even by spending 30% of income
-- The pipeline tracks both separately because they have different denominators, different
-  policy relevance, and are not interchangeable
+---
 
-**Why it matters here:** Housing policy interviewers will probe whether you understand the
-difference. If you conflate them, it signals shallow engagement with the domain.
+## What to Learn Before Advancing to Phase 1
+
+Before moving on to harmonization (Phase 1), you should be able to answer these
+from memory:
+
+1. Why is census data at the DA level and not the CT level in the bulk CSV?
+2. Why do we sum counts before computing the rate (not average the rates)?
+3. Why does the spatial join use `predicate='within'` and why is that safe here?
+4. What does EPSG:32617 give you that EPSG:4326 does not, and why does it matter?
+5. What would break if you tried to compare a 2016 CT directly to a 2021 CT?
+6. Which of the Phase 0 indicators are 100% short-form data vs. 25% sample data,
+   and why does that matter for how confident you can be in small-tract estimates?
+
+If you can answer all six fluently, Phase 1 (boundary harmonization) is the right
+next challenge.

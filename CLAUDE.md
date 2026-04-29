@@ -5,10 +5,20 @@ Reproducible pipeline exposing tract-level indicators of neighbourhood
 change in Toronto via an interactive dashboard. NOT about labelling 
 gentrification — about giving users data to draw their own conclusions.
 
-## Architecture Overview
-[Data Sources] → [Prefect Orchestration] → [DuckDB + dbt] → [FastAPI] → [MapLibre GL]
+## Current Phase: Phase 0
+Single census year (2021), no orchestration, no API, no dbt.
+Goal: load census data into DuckDB, calculate 3–5 indicators at the
+tract level, render them on a static HTML map.
 
-## Stack
+Stack in use right now:
+- Storage: DuckDB
+- Spatial: GeoPandas, shapely
+- Python version: 3.12
+
+## Full Architecture (future phases)
+[Data Sources] → [Python scripts / Prefect] → [DuckDB + dbt] → [FastAPI] → [MapLibre GL]
+
+Full stack (when complete):
 - Orchestration: Prefect
 - Storage: DuckDB
 - Transformations: dbt (with DuckDB adapter)
@@ -16,7 +26,6 @@ gentrification — about giving users data to draw their own conclusions.
 - Analytics: statsmodels (OLS), mgwr (GWR)
 - API: FastAPI
 - Frontend: MapLibre GL JS
-- Python version: 3.12
 
 ## Key Concepts Claude Must Understand
 - Census tracts change boundaries between cycles (2001, 2006, 2011, 2016, 2021)
@@ -25,7 +34,7 @@ gentrification — about giving users data to draw their own conclusions.
 - The Canadian Longitudinal Census Tract Database covers 2001–2016;
   a 2016→2021 extension must be built or validated separately
 - All spatial data uses EPSG:32617 (UTM Zone 17N) internally;
-  WGS84 (4326) only at API output
+  WGS84 (4326) only at API/frontend output
 - Never interpolate percentages, medians, or ratios directly across tract
   boundaries — always harmonize additive numerators and denominators first,
   then calculate derived indicators after harmonization
@@ -35,12 +44,12 @@ gentrification — about giving users data to draw their own conclusions.
 
 ## Data Sources
 
-### Core — Census Structural Spine (manual trigger, every 5 years)
+### Phase 0 — In Use Now
 - Statistics Canada Census Profile (income, education, demographics, tenure,
   shelter-cost burden, dwelling type, immigration status, age structure)
 - Statistics Canada Boundary Files (tract and dissemination area geometries)
 
-### Core — Current Activity (automated, monthly/quarterly)
+### Phase 2 — Current Activity (automated, monthly/quarterly)
 - Toronto Building Permits — Active and Cleared (monthly)
 - Toronto Address Points / One Address Repository (geocoding fallback)
 - Affordable Housing Pipeline (quarterly)
@@ -55,44 +64,22 @@ gentrification — about giving users data to draw their own conclusions.
 - 311 requests: coverage and reporting-bias limitations make it weak
   as a neighbourhood-change source
 
-## Repo Layout
-/pipeline/flows/census.py          # Census structural ingest (manual)
-/pipeline/flows/harmonize.py       # Crosswalk build (manual, per cycle)
-/pipeline/flows/permits.py         # Building permits ingest (monthly)
-/pipeline/flows/affordable_housing.py  # Affordable housing ingest (quarterly)
-/pipeline/flows/transform.py       # dbt run + test (triggered by ingest)
-/pipeline/flows/analytics.py       # OLS + GWR (triggered after Census marts)
-/pipeline/flows/main.py            # Entry point
-/dbt/models/staging/               # raw → cleaned (one model per source)
-/dbt/models/intermediate/          # harmonized components, geocoded permits
-/dbt/models/marts/                 # tract-level indicator tables
-/analytics/ols.py                  # OLS regression script
-/analytics/gwr.py                  # GWR script
-/api/                              # FastAPI app
-/frontend/                         # MapLibre dashboard
-/data/raw/                         # never committed, gitignored
-/data/processed/                   # intermediate, gitignored
-/data/seeds/                       # dbt seeds (indicator catalog, crosswalk seeds)
-/docs/                             # methodology notes, data dictionaries
+## Repo Layout (Phase 0)
+/pipeline/flows/census.py     # Census ingest — plain Python, run manually
+/data/raw/                    # never committed, gitignored
+/data/reference/              # stable lookup files (characteristic ID catalog)
+/data/processed/              # intermediate, gitignored
+/docs/                        # methodology notes, data dictionaries
 
 ## Commands
-- Install deps: `just install` (runs `uv sync` + `npm install` in frontend/)
-- Run census ingest: `uv run python -m pipeline.flows.census`
-- Run permits ingest: `uv run python -m pipeline.flows.permits`
-- Run transform: `uv run python -m pipeline.flows.transform`
-- Run dbt only: `uv run dbt run --profiles-dir dbt --project-dir dbt`
-- Run tests (Python): `uv run pytest`
-- Run tests (dbt): `uv run dbt test --profiles-dir dbt --project-dir dbt`
-- Start API: `uv run uvicorn api.main:app --reload`
-- Start frontend dev server: `cd frontend && npm run dev`
-- All common tasks: `just <target>` (see justfile)
+- Install deps: `just install` (runs `uv sync`)
+- Run census ingest: `just census`  or  `uv run python -m pipeline.flows.census`
+- Run tests: `just test`
 
 ## Hard Rules
-- Every dbt model must have a schema.yml with column descriptions
 - Spatial joins always validate CRS before executing
 - No tract-level data is ever joined across years without harmonization
 - All pipeline steps must be idempotent
 - Never interpolate percentages, medians, or ratios — harmonize additive
-  components first, then derive indicators in dbt intermediate/mart models
-- dbt tests must assert crosswalk weights sum to 1.0 per source tract
-- No direct cross-year joins on raw tract IDs (enforce with a dbt test)
+  components first, then derive indicators
+- No direct cross-year joins on raw tract IDs

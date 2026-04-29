@@ -510,178 +510,146 @@ Recommended first screen:
 - Right detail panel on tract click
 - Legend and source/vintage labels always visible
 
-## 4. Development Plan At 5 Hours Per Week
+## 4. Development Phases
 
-This plan assumes roughly 5 focused hours per week with regular LLM assistance. That changes the schedule: boilerplate, scaffolding, API routes, dbt model templates, tests, and frontend wiring can move quickly. The bottlenecks will be source validation, methodology decisions, Census variable crosswalks, boundary harmonization, and checking that outputs are statistically and spatially defensible.
+The project is built as a sequence of self-contained milestones. Each phase ends
+with something you can run, inspect, and understand before the next phase begins.
+The bottlenecks are not boilerplate — they are methodology decisions, Census variable
+crosswalks, boundary harmonization, and checking that outputs are statistically
+and spatially defensible.
 
-The project should be built as a sequence of useful milestones, with each phase ending in something visible or testable.
-
-### Phase 1: Census Ingestion Foundation (Weeks 2-4)
-
-Goals:
-
-- Ingest one Census year end-to-end.
-- Prove the raw-to-staging pattern.
-- Store data in DuckDB.
-
-Deliverables:
-
-- Prefect flow for Census raw downloads
-- raw file manifest
-- DuckDB raw tables
-- dbt staging models for one year
-- schema.yml descriptions and basic tests
-
-Milestone: one Census year can be loaded, staged, tested, and queried.
-
-### Phase 2: Boundaries And Spatial Foundation (Weeks 5-6)
+### Phase 0: Single-Year Proof of Concept (Current)
 
 Goals:
 
-- Ingest tract boundaries.
-- Validate CRS.
-- Serve a basic tract map through the API.
+- Load 2021 census data into DuckDB.
+- Calculate 3–5 tract-level indicators.
+- Render a working choropleth on a static HTML page.
+
+Stack: plain Python scripts, DuckDB, GeoPandas, static HTML + MapLibre from CDN.
+No orchestration, no dbt, no API.
 
 Deliverables:
 
-- boundary ingestion flow
-- tract geometry table in DuckDB
-- CRS validation utility
-- `/tracts` API endpoint
-- frontend tract layer in MapLibre
+- `pipeline/flows/census.py` runs end-to-end
+- `raw_census_profile`, `raw_tract_boundaries`, `raw_da_ct_map` tables populated
+- CT-level indicator table computed in DuckDB SQL
+- GeoJSON export of indicators joined to geometry
+- Static HTML map rendering a choropleth
 
-Milestone: the dashboard can render Toronto census tracts from local data.
+Milestone: the dashboard can show one real indicator for one Census year.
 
-### Phase 3: Longitudinal Census And Harmonization (Weeks 7-12)
+### Phase 1: Second Year and Boundary Harmonization
 
 Goals:
 
-- Add all target Census years.
-- Implement or integrate crosswalks.
-- Harmonize additive components.
+- Add one prior Census year (2016).
+- Build or validate a crosswalk table.
+- Produce comparable indicators across the two years.
+
+Stack: same as Phase 0, plus crosswalk scripts.
 
 Deliverables:
 
-- Census data for 2001, 2006, 2011, 2016, 2021
-- crosswalk table
-- weight validation tests
-- harmonized component models
-- indicator marts
+- 2016 census data ingested
+- crosswalk table (dauid/ctuid mapping between years)
+- population-weighted areal interpolation for additive counts
+- indicator comparison between 2016 and 2021 at 2021 tract boundaries
 
-Milestone: the project can compare harmonized tract-level Census indicators across years.
+Milestone: the project can make a defensible cross-year comparison.
 
-### Phase 4: Zhong-Style Research Layer (Weeks 13-16)
+### Phase 2: Transformation Layer and Orchestration
 
 Goals:
 
-- Replicate the thesis-style 2001-2016 analysis.
-- Extend cautiously to 2021.
-- Store outputs for the dashboard.
+- Replace ad-hoc SQL with dbt models.
+- Add building permits as a live-updating source.
+- Introduce Prefect for scheduling.
+
+Stack: dbt (DuckDB adapter), Prefect, Toronto Open Data.
 
 Deliverables:
 
-- OLS script
-- GWR script
-- local coefficients
-- local R-squared
-- residuals
-- Moran's I diagnostics
-- Zhong-style income transition classifications
+- dbt staging, intermediate, and mart models for census data
+- dbt tests (not-null, unique, crosswalk weights sum to 1)
+- building permits ingestion flow
+- monthly tract-level permit aggregates
+- Prefect scheduled flows
 
-Milestone: the dashboard has a serious research layer, not just descriptive maps.
+Milestone: the data pipeline can keep updating without manual babysitting.
 
-### Phase 5: Building Permits Pipeline (Weeks 17-20)
+### Phase 3: Research Layer
 
 Goals:
 
-- Add recurring current activity data.
-- Learn point geocoding and point-to-tract joins.
+- Replicate the Zhong-style GWR analysis.
+- Store regression outputs in DuckDB for the dashboard.
+
+Stack: statsmodels (OLS), mgwr (GWR).
 
 Deliverables:
 
-- active permits ingestion
-- cleared permits ingestion
-- address points ingestion
-- permit geocoding or GeoID join
-- monthly tract permit aggregates
-- dbt models and tests
+- OLS baseline with VIFs and Moran's I
+- GWR local coefficients, local R-squared, and residuals
+- diagnostic outputs stored in DuckDB
+- bandwidth sensitivity documented
 
-Milestone: the dashboard can show current development pressure by tract.
+Milestone: the dashboard has an exploratory research layer, not just descriptive maps.
 
-### Phase 6: Affordable Housing Pipeline (Weeks 21-22)
+### Phase 4: API and Full Frontend
 
 Goals:
 
-- Add a quarterly affordable housing counter-pressure layer.
+- Replace the static HTML map with a FastAPI backend and full MapLibre frontend.
+- Add the affordable housing pipeline as a counter-pressure layer.
+
+Stack: FastAPI, uvicorn, TypeScript/Vite, MapLibre GL JS.
 
 Deliverables:
 
-- affordable housing ingestion flow
-- spatial join to reference tracts
-- quarterly tract aggregates
-- dashboard layer
-
-Milestone: the dashboard can compare market development activity with affordable housing activity.
-
-### Phase 7: Dashboard UX And Narrative Polish (Weeks 23-26)
-
-Goals:
-
-- Turn the technical system into a usable public-facing tool.
-- Improve performance, clarity, and provenance.
-
-Deliverables:
-
-- Change Mode
-- Current Pressure Mode
+- `/health`, `/tracts`, `/indicators` API endpoints
 - tract detail panel
-- legends
-- source/vintage labels
-- methodology links
-- loading and error states
+- Change Mode and Current Pressure Mode
+- source and vintage labels always visible
 - responsive layout
 
-Milestone: a user can explore historical change and recent pressure without reading the docs first.
+Milestone: a user can explore change and pressure without reading the docs first.
 
-### Phase 8: Deployment And Maintenance (Weeks 27-28)
+### Phase 5: Deployment
 
 Goals:
 
-- Deploy the API and frontend.
-- Add scheduled refreshes.
-- Document maintenance tasks.
+- Host the API and frontend.
+- Automate scheduled refreshes.
 
 Deliverables:
 
-- hosted frontend
-- hosted API
-- scheduled Prefect flows for monthly and quarterly sources
-- deployment notes
-- data refresh checklist
+- hosted frontend (Vercel / Netlify)
+- hosted API (Cloud Run / Railway)
+- Prefect scheduled flows or GitHub Actions for monthly and quarterly sources
+- deployment and maintenance checklist
 
-Milestone: Drift is live and can keep updating without manual babysitting.
+Milestone: Drift is live and reproducible.
 
-### Suggested LLM-Assisted Cadence
+### Suggested Weekly Cadence
 
 Each week should have a small loop:
 
 - 30 minutes: decide the week's concrete target and acceptance criteria.
-- 2 hours: implement with LLM assistance.
-- 1 hour: run tests, inspect outputs, and fix obvious problems.
+- 2 hours: implement.
+- 1 hour: run tests, inspect outputs, fix obvious problems.
 - 1 hour: review methodology, data quality, and edge cases.
 - 30 minutes: update docs and write down unresolved questions.
 
-Use the LLM heavily for:
+Use AI assistance heavily for:
 
-- generating dbt model scaffolds and schema.yml entries
-- writing Prefect task wrappers
-- drafting tests
-- implementing API routes
+- SQL query drafting and dbt model scaffolds
+- GeoPandas and shapely operations
+- API route boilerplate
 - frontend component wiring
-- refactoring repetitive code
 - explaining unfamiliar library errors
 
-Do not outsource final judgment to the LLM for:
+Do not outsource final judgment for:
 
 - whether a Census variable is comparable across years
 - whether a harmonization method is statistically valid
@@ -691,17 +659,12 @@ Do not outsource final judgment to the LLM for:
 
 ## Practical Scope Guidance
 
-At 5 hours per week with LLM assistance, the project should be treated as a 6-7 month build if the goal is a polished portfolio-quality system. A smaller but still impressive MVP can be built in 10-14 weeks if it includes:
+The important thing is to avoid adding weak sources or new technology too early.
+Build the spine first — get one year working completely before adding harmonization,
+get harmonization working before adding dbt, get dbt working before adding the API.
 
-- Census ingestion for selected years
-- tract boundaries
-- one harmonized indicator family
-- one MapLibre choropleth
-- one permits layer
-- dbt tests
-- a basic FastAPI API
-
-The important thing is to avoid adding weak sources too early. Build the spine first, then add one strong live source at a time.
+Each phase should end with something you could demo. If a phase feels too long,
+narrow the deliverables — don't skip the phase.
 
 ## Source Links
 

@@ -2,7 +2,6 @@ from pathlib import Path
 
 import duckdb
 import geopandas as gpd
-from prefect import flow, task
 
 PROJECT_ROOT = Path(__file__).parents[2]
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
@@ -35,31 +34,26 @@ _REQUIRED_CSV_COLS = {
 }
 
 
-@task
 def download_census_profile(year: int) -> None:
     """Download Census Profile bulk CSV for the given census year."""
     pass
 
 
-@task
 def download_geographic_attributes(year: int) -> None:
     """Download geographic attribute file linking records to tract IDs."""
     pass
 
 
-@task
 def download_tract_boundaries(year: int) -> None:
     """Download tract boundary shapefile for the given census year."""
     pass
 
 
-@task
 def download_da_boundaries(year: int) -> None:
     """Download dissemination area boundary file and population counts."""
     pass
 
 
-@task(log_prints=True)
 def validate_raw_files(year: int) -> None:
     """Assert expected raw files exist and the census CSV header matches the known schema."""
     for registry, label in (
@@ -82,13 +76,12 @@ def validate_raw_files(year: int) -> None:
     print(f"All raw files for {year} validated.")
 
 
-@task(log_prints=True)
 def load_raw_to_duckdb(year: int) -> None:
     """
     Load validated raw files into DuckDB raw tables. Idempotent — replaces tables if they
     already exist. Three tables are written:
 
-      raw_census_profile  — DA-level census rows for Ontario, additive columns only
+      raw_census_profile   — DA-level census rows for Ontario, additive columns only
       raw_tract_boundaries — CT polygons for the Toronto CMA, geometry stored as WKT
       raw_da_ct_map        — DAUID → CTUID lookup built via spatial join
     """
@@ -122,8 +115,8 @@ def _load_census_profile(
         """
         CREATE OR REPLACE TABLE raw_census_profile AS
         SELECT
-            CAST(CENSUS_YEAR      AS INTEGER) AS census_year,
-            ALT_GEO_CODE                      AS dauid,
+            CAST(CENSUS_YEAR       AS INTEGER) AS census_year,
+            ALT_GEO_CODE                       AS dauid,
             CAST(CHARACTERISTIC_ID AS INTEGER) AS characteristic_id,
             TRY_CAST(C1_COUNT_TOTAL AS INTEGER) AS count_total,
             DATA_QUALITY_FLAG                  AS data_quality_flag
@@ -214,8 +207,7 @@ def _build_da_ct_map(
     print(f"raw_da_ct_map: {n:,} DA→CT mappings")
 
 
-@flow(name="drift-census-ingest")
-def census_flow(year: int = 2021) -> None:
+def census_ingest(year: int = 2021) -> None:
     """
     Manual trigger only. Run once per census cycle after Statistics Canada releases
     boundary files, DA population counts, and Census Profile data.
@@ -229,4 +221,4 @@ def census_flow(year: int = 2021) -> None:
 
 
 if __name__ == "__main__":
-    census_flow()
+    census_ingest()
