@@ -516,23 +516,6 @@ This plan assumes roughly 5 focused hours per week with regular LLM assistance. 
 
 The project should be built as a sequence of useful milestones, with each phase ending in something visible or testable.
 
-### Phase 0: Project Reset And Documentation (Week 1)
-
-Goals:
-
-- Update research docs to reflect the new source strategy.
-- Create a source inventory and indicator catalog.
-- Define the first dashboard MVP clearly.
-- Validate the Canadian Longitudinal Census Tract Database before downstream phases depend on it.
-
-Deliverables:
-
-- `docs/source_inventory.md`
-- `docs/methodology/zhong_gwr_replication.md`
-- `data/seeds/indicator_catalog.csv` or dbt seed equivalent
-- updated README
-- CLCTD validation note covering downloadability, file format, Toronto CMA coverage, tract identifier compatibility, and DuckDB loadability
-
 ### Phase 1: Census Ingestion Foundation (Weeks 2-4)
 
 Goals:
