@@ -1,5 +1,16 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"If this exchange produces a key lesson or resolved question specific to the Drift project, append a concise bullet to docs/lessons.md. If an architectural or analytical design decision was explicitly agreed on (system design, data model, analytics methodology), append a concise bullet to docs/decisions.md. Do not append data-quality facts or source-specific details to decisions.md.\"",
+            "statusMessage": "Checking for lessons or decisions..."
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Write|Edit",

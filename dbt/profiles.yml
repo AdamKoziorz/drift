@@ -1,9 +1,0 @@
-drift:
-  target: dev
-  outputs:
-    dev:
-      type: duckdb
-      path: "../data/drift.duckdb"
-      threads: 4
-      extensions:
-        - spatial
